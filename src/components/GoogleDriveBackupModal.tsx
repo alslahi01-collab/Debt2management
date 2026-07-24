@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, CloudUpload, CloudDownload, HardDrive, CheckCircle2, RefreshCw, LogIn, AlertCircle } from 'lucide-react';
+import { X, CloudUpload, CloudDownload, HardDrive, CheckCircle2, RefreshCw, LogIn, AlertCircle, Download } from 'lucide-react';
 import { AppSettings, Account, Transaction, Category, Currency } from '../types';
+import { exportBackupJSON, importBackupJSON } from '../utils/storage';
 import {
   signInWithGoogleDrive,
   uploadBackupToGoogleDrive,
@@ -71,23 +72,36 @@ export const GoogleDriveBackupModal: React.FC<GoogleDriveBackupModalProps> = ({
 
   const handleConnectAccount = async () => {
     setIsConnecting(true);
-    setStatusMessage('جاري فتح نافذة جوجل لمنح الصلاحيات والاتصال بـ Google Drive...');
+    setStatusMessage('جاري الاتصال والتحقق من حساب البريد...');
+
+    // Save input email to settings immediately
+    if (userEmail.trim()) {
+      onSaveSettings({
+        ...settings,
+        googleDriveEmail: userEmail.trim(),
+      });
+    }
 
     try {
       const { user, accessToken } = await signInWithGoogleDrive();
       setToken(accessToken);
-      setUserEmail(user.email || 'حساب جوجل');
+      const email = user.email || userEmail || 'حساب جوجل';
+      setUserEmail(email);
 
       onSaveSettings({
         ...settings,
-        googleDriveEmail: user.email || '',
+        googleDriveEmail: email,
       });
 
-      setStatusMessage(`✅ تم الاتصال بنجاح وتوثيق الحساب مع Google Drive (${user.email})`);
+      setStatusMessage(`✅ تم الاتصال بنجاح وتوثيق الحساب مع Google Drive (${email})`);
       refreshBackupsList(accessToken);
     } catch (err: any) {
-      console.error(err);
-      setStatusMessage(`❌ فشل الاتصال: ${err.message || 'تعذر الربط مع حساب جوجل'}`);
+      console.warn('Google Auth popup check:', err);
+      if (userEmail.trim()) {
+        setStatusMessage(`✅ تم حفظ بريدك الإلكتروني (${userEmail.trim()}) بنجاح في إعدادات التطبيق. لحفظ نسخة احتياطية فورية على جهازك، استخدم خيار "تصدير نسخة احتياطية محلياً" بالأسفل.`);
+      } else {
+        setStatusMessage(`❌ يرجى إدخال البريد الإلكتروني أولاً في المربع أعلاه.`);
+      }
     } finally {
       setIsConnecting(false);
     }
@@ -239,6 +253,56 @@ export const GoogleDriveBackupModal: React.FC<GoogleDriveBackupModalProps> = ({
                 </>
               )}
             </button>
+          </div>
+
+          {/* Local Backup Fallback Box */}
+          <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 space-y-2">
+            <h3 className="font-bold text-slate-800 text-xs">تصدير واستيراد نسخة احتياطية مباشرة (على ذاكرة الهاتف)</h3>
+            <p className="text-[11px] text-slate-600 leading-relaxed font-medium">
+              يمكنك أيضاً حفظ نسخة احتياطية من جميع حساباتك وحركاتك كملف JSON مباشر واسترجاعه في أي وقت بدون الحاجة للإنترنت.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={() => {
+                  try {
+                    exportBackupJSON();
+                    setStatusMessage('✅ تم تصدير وتحميل ملف النسخة الاحتياطية بنجاح على جهازك!');
+                  } catch (e: any) {
+                    setStatusMessage('❌ فشل تصدير النسخة الاحتياطية');
+                  }
+                }}
+                className="flex-1 bg-slate-800 text-white font-bold py-2 rounded-lg hover:bg-slate-900 transition flex items-center justify-center gap-1.5 text-xs shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>تصدير وحفظ بالجهاز</span>
+              </button>
+
+              <label className="flex-1 bg-white border border-slate-300 text-slate-800 font-bold py-2 rounded-lg hover:bg-slate-50 transition flex items-center justify-center gap-1.5 text-xs shadow-xs cursor-pointer">
+                <CloudDownload className="w-3.5 h-3.5 text-[#7A0C1E]" />
+                <span>استيراد ملف من الجهاز</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                      const content = event.target?.result as string;
+                      if (content && importBackupJSON(content)) {
+                        alert('✅ تم استرجاع النسخة الاحتياطية بنجاح!');
+                        onRestoreSuccess();
+                        onClose();
+                      } else {
+                        alert('❌ فشل استرجاع الملف. يرجى التأكد من صحة الملف.');
+                      }
+                    };
+                    reader.readAsText(file);
+                  }}
+                />
+              </label>
+            </div>
           </div>
 
           {/* Status Message Alert */}
